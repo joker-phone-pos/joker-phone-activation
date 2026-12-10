@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e7a4d">
+<meta name="color-scheme" content="light dark">
+<title>الجوكر فون — التفعيل</title>
+<link rel="icon" href="__LOGO_URI__">
+<style>
+/*FONT*/
+/*TOKENS*/
+:root{--logo:url("__LOGO_URI__")}
+/*CSS*/
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ الدخول ============ -->
+  <div class="login" id="scr-login" hidden>
+    <div class="brand">
+      <div class="lg"></div>
+      <h1>الجوكر فون · التفعيل</h1>
+      <p>لوحة المالك — الحسابات والأجهزة والتراخيص</p>
+    </div>
+    <div class="box">
+      <div class="err" id="login-err" hidden></div>
+      <div class="fld">
+        <label for="login-u">اسم المستخدم أو رقم الموبايل</label>
+        <input class="inp ltr" id="login-u" inputmode="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="eljoker">
+      </div>
+      <div class="fld">
+        <label for="login-p">كلمة السر</label>
+        <div class="pw-wrap">
+          <input class="inp ltr" id="login-p" type="password" autocomplete="current-password">
+          <button class="pw-eye" id="login-eye" type="button" aria-label="إظهار كلمة السر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+      </div>
+      <button class="btn primary lg block" id="login-go" type="button">دخول</button>
+    </div>
+    <div class="note">البرنامج ده للمالك بس.<br>الدخول بحساب <b>eljoker</b> اللي في برنامج الكاشير.</div>
+  </div>
+
+  <!-- ============ الشريط العلوي ============ -->
+  <header class="topbar" id="top" hidden>
+    <button class="icon-btn" id="tb-back" hidden aria-label="رجوع"></button>
+    <div class="logo" aria-hidden="true"></div>
+    <div class="tb-t"><b id="tb-title">الجوكر فون</b><span id="tb-sub"></span></div>
+    <div class="tb-sp"></div>
+    <button class="icon-btn" id="tb-refresh" aria-label="تحديث"></button>
+  </header>
+
+  <!-- ============ الطلبات ============ -->
+  <main class="screen" id="scr-requests" hidden><div id="req-body"></div></main>
+
+  <!-- ============ الحسابات ============ -->
+  <main class="screen" id="scr-accounts" hidden><div id="acc-body"></div></main>
+
+  <!-- ============ حساب واحد ============ -->
+  <main class="screen" id="scr-account" hidden></main>
+
+  <!-- ============ الإعدادات ============ -->
+  <main class="screen" id="scr-settings" hidden><div id="set-body"></div></main>
+
+  <!-- ============ التنقل ============ -->
+  <nav class="nav" id="nav" hidden>
+    <button id="nav-requests" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15v-4a6 6 0 1 0-12 0v4l-2 3h16z"/><path d="M10 21h4"/></svg>
+      <span>الطلبات</span><span class="bdg" id="nav-badge" hidden></span>
+    </button>
+    <button id="nav-accounts" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+      <span>الحسابات</span>
+    </button>
+    <button id="nav-settings" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M4.5 12H2.1M21.9 12h-2.4M6.7 6.7L5 5M19 19l-1.7-1.7M6.7 17.3L5 19M19 5l-1.7 1.7"/></svg>
+      <span>الإعدادات</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ============ تأكيد ============ -->
+<div class="mask" id="mask" hidden>
+  <div class="sheet">
+    <h3 id="ask-title"></h3>
+    <p id="ask-body"></p>
+    <div class="row">
+      <button class="btn" data-act="ask-cancel" type="button">إلغاء</button>
+      <button class="btn primary" id="ask-ok" data-act="ask-ok" type="button">تمام</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ رسالة ============ -->
+<div class="toast" id="toast" hidden><div class="t" id="toast-t"></div></div>
+
+<script>
+/*JS*/
+</script>
+</body>
+</html>
