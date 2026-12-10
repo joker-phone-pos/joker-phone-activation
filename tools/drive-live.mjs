@@ -1,12 +1,13 @@
 /* live screenshots only: real project, read-only navigation, no actions clicked */
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 
 const HTML = readFileSync('/downloads/activation/dist/index.html');
 const srv = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(HTML); });
 await new Promise((r) => srv.listen(8789, '127.0.0.1', r));
 
+rmSync('/tmp/cdpprof6', { recursive: true, force: true });
 const PORT = 9338;
 const chrome = spawn('/usr/bin/google-chrome', ['--headless=new','--no-sandbox','--disable-gpu','--hide-scrollbars','--remote-debugging-port='+PORT,'--user-data-dir=/tmp/cdpprof6','--window-size=440,900','http://127.0.0.1:8789/'], { stdio: ['ignore','ignore','ignore'] });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
