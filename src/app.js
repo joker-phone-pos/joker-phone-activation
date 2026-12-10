@@ -253,6 +253,9 @@
       if (left !== null && left < 0) return { mode: 'expired', left: left };
       return { mode: 'active', left: left };
     }
+    /* حساب لسه ما اتفعّلش: بيفضل "مستني تفعيل" مهما كان تاريخ التجربة.
+       التجربة بتبدأ من التفعيل، مش من لحظة إنشاء الحساب. */
+    if (s.status === 'pending') return { mode: 'pending', trialLeft: daysUntil(s.trialEndsAt) };
     var t = daysUntil(s.trialEndsAt);
     if (t !== null && t >= 0) return { mode: 'trial', left: t };
     return { mode: 'pending', left: t };
@@ -273,7 +276,11 @@
     if (st.mode === 'blocked') return '<span class="chip red">موقوف</span>';
     if (st.mode === 'limit') return '<span class="chip red">الأجهزة كاملة</span>';
     if (st.mode === 'trial') return '<span class="chip amber">تجربة · باقي ' + st.left + ' يوم</span>';
-    return '<span class="chip amber">مستني تفعيل</span>';
+    var pend = '<span class="chip amber">مستني تفعيل</span>';
+    if (s.trialEndsAt && daysUntil(s.trialEndsAt) >= 0) {
+      pend += '<span class="tiny muted" style="display:block;margin-top:4px">التجربة بتخلص ' + esc(fmtDT(s.trialEndsAt)) + '</span>';
+    }
+    return pend;
   }
   function accName(s) {
     if (s.shopName) return s.shopName;
