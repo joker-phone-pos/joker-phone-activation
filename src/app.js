@@ -233,6 +233,7 @@
     if (s.username) return '@' + s.username;
     return 'حساب بدون اسم';
   }
+  function ltrTxt(t) { return '<span class="ltr">' + esc(t) + '</span>'; }
   function accSub(s) { return (s.shopName && s.username) ? ('@' + s.username) : ''; }
   function devWord(n) { return n === 1 ? 'جهاز' : n === 2 ? 'جهازين' : (n >= 3 && n <= 10) ? 'أجهزة' : 'جهاز'; }
   function needsDecision(s) { var m = stateOf(s).mode; return m === 'pending' || m === 'expired'; }
@@ -358,17 +359,17 @@
     var t = 'الجوكر فون · التفعيل', sub = '';
     if (S.view === 'account') {
       var s = shopById(S.openId);
-      t = s ? (s.shopName || s.username || 'حساب') : 'حساب';
-      sub = s ? ('@' + (s.username || '—')) : '';
+      t = s ? accName(s) : 'حساب';
+      sub = s ? ltrTxt(accSub(s) || ('@' + (s.username || '—'))) : '';
     } else if (S.view === 'requests') {
       t = 'الطلبات'; sub = S.cacheAt ? ('آخر تحديث ' + fmtDT(S.cacheAt)) : '';
     } else if (S.view === 'accounts') {
       t = 'الحسابات'; sub = S.cacheAt ? ('آخر تحديث ' + fmtDT(S.cacheAt)) : '';
     } else if (S.view === 'settings') {
-      t = 'الإعدادات'; sub = (S.session && S.session.username) ? ('الحساب: ' + S.session.username) : '';
+      t = 'الإعدادات'; sub = (S.session && S.session.username) ? ltrTxt(S.session.username) : '';
     }
-    $('#tb-title').textContent = t;
-    $('#tb-sub').textContent = sub || '';
+    $('#tb-title').innerHTML = (String(t).charAt(0) === '@') ? ltrTxt(t) : esc(t);
+    $('#tb-sub').innerHTML = sub || '';
     $('#tb-refresh').innerHTML = ICON.refresh;
   }
 
@@ -441,7 +442,7 @@
       btn = '<button class="btn primary sm" data-act="activate" data-id="' + esc(s.id) + '">' + ICON.check + ' تفعيل سنة</button>';
     }
     return '<div class="acc' + (pend ? ' pend' : '') + '" data-act="open" data-id="' + esc(s.id) + '">' +
-      '<div class="n"><b>' + esc(accName(s)) + '</b>' + (s.unlimited ? '<span class="chip blue">غير محدود</span>' : '') + '</div>' +
+      '<div class="n"><b' + (String(accName(s)).charAt(0) === '@' ? ' dir="ltr"' : '') + '>' + esc(accName(s)) + '</b>' + (s.unlimited ? '<span class="chip blue">غير محدود</span>' : '') + '</div>' +
       (sub ? '<div class="u ltr">' + esc(sub) + '</div>' : '') +
       '<div class="meta">' + statusChip(s) +
       '<span class="chip">' + ICON.phone.replace('width="24"', 'width="12"') + ' ' + esc(devChip) + '</span>' +
@@ -567,8 +568,8 @@
       : years + '<button class="btn primary" data-act="activate" data-id="' + esc(s.id) + '">تفعيل</button>';
     var html = bannerHTML() +
       '<div class="dt-head">' +
-      '<div class="av">' + esc(String(accName(s)).replace('@', '').trim().charAt(0) || '؟') + '</div>' +
-      '<div style="min-width:0"><b style="font-size:16px">' + esc(accName(s)) + '</b>' +
+      '<div class="av">' + esc((String(accName(s)).replace('@', '').trim().charAt(0) || '؟').toUpperCase()) + '</div>' +
+      '<div style="min-width:0"><b style="font-size:16px"' + (String(accName(s)).charAt(0) === '@' ? ' dir="ltr"' : '') + '>' + esc(accName(s)) + '</b>' +
       (accSub(s) ? '<div class="small muted ltr">' + esc(accSub(s)) + '</div>' : '') +
       '<div class="tiny muted ltr" style="opacity:.6">' + esc(s.id) + '</div></div>' +
       '<div class="sp"></div><div>' + statusChip(s) + '</div></div>' +
