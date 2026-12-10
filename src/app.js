@@ -228,6 +228,13 @@
     if (st.mode === 'trial') return '<span class="chip amber">تجربة · باقي ' + st.left + ' يوم</span>';
     return '<span class="chip amber">مستني تفعيل</span>';
   }
+  function accName(s) {
+    if (s.shopName) return s.shopName;
+    if (s.username) return '@' + s.username;
+    return 'حساب بدون اسم';
+  }
+  function accSub(s) { return (s.shopName && s.username) ? ('@' + s.username) : ''; }
+  function devWord(n) { return n === 1 ? 'جهاز' : n === 2 ? 'جهازين' : (n >= 3 && n <= 10) ? 'أجهزة' : 'جهاز'; }
   function needsDecision(s) { var m = stateOf(s).mode; return m === 'pending' || m === 'expired'; }
 
   /* طلبات الأجهزة: الشكل النهائي جاي مع نسخة 1.25 من برنامج الكاشير.
@@ -426,17 +433,18 @@
     var st = stateOf(s);
     var pend = needsDecision(s);
     var devs = (s.devices || []).length;
-    var lim = s.unlimited ? 'غير محدود' : (devs + ' من ' + allowance(s));
+    var devChip = s.unlimited ? (devs + ' ' + devWord(devs)) : (devs + ' / ' + allowance(s));
     var last = s.lastSeen ? ('آخر اتصال ' + fmtDT(s.lastSeen)) : 'مفيش اتصال مسجل';
+    var sub = accSub(s);
     var btn = '';
     if (opts && opts.approve) {
       btn = '<button class="btn primary sm" data-act="activate" data-id="' + esc(s.id) + '">' + ICON.check + ' تفعيل سنة</button>';
     }
     return '<div class="acc' + (pend ? ' pend' : '') + '" data-act="open" data-id="' + esc(s.id) + '">' +
-      '<div class="n"><b>' + esc(s.shopName || 'بدون اسم') + '</b>' + (s.unlimited ? '<span class="chip blue">غير محدود</span>' : '') + '</div>' +
-      '<div class="u ltr">@' + esc(s.username || '—') + '</div>' +
+      '<div class="n"><b>' + esc(accName(s)) + '</b>' + (s.unlimited ? '<span class="chip blue">غير محدود</span>' : '') + '</div>' +
+      (sub ? '<div class="u ltr">' + esc(sub) + '</div>' : '') +
       '<div class="meta">' + statusChip(s) +
-      '<span class="chip">' + ICON.phone.replace('width="24"', 'width="12"') + ' ' + devs + (s.unlimited ? '' : ('/' + allowance(s))) + '</span>' +
+      '<span class="chip">' + ICON.phone.replace('width="24"', 'width="12"') + ' ' + esc(devChip) + '</span>' +
       '<span class="tiny muted">' + esc(last) + '</span></div>' +
       (btn ? '<div class="act-row">' + btn + '</div>' : '') +
       '</div>';
@@ -559,9 +567,9 @@
       : years + '<button class="btn primary" data-act="activate" data-id="' + esc(s.id) + '">تفعيل</button>';
     var html = bannerHTML() +
       '<div class="dt-head">' +
-      '<div class="av">' + esc((s.shopName || s.username || '؟').trim().charAt(0)) + '</div>' +
-      '<div style="min-width:0"><b style="font-size:16px">' + esc(s.shopName || 'بدون اسم') + '</b>' +
-      '<div class="small muted ltr">@' + esc(s.username || '—') + '</div>' +
+      '<div class="av">' + esc(String(accName(s)).replace('@', '').trim().charAt(0) || '؟') + '</div>' +
+      '<div style="min-width:0"><b style="font-size:16px">' + esc(accName(s)) + '</b>' +
+      (accSub(s) ? '<div class="small muted ltr">' + esc(accSub(s)) + '</div>' : '') +
       '<div class="tiny muted ltr" style="opacity:.6">' + esc(s.id) + '</div></div>' +
       '<div class="sp"></div><div>' + statusChip(s) + '</div></div>' +
 
