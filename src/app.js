@@ -180,6 +180,51 @@
   }
 
   /* ---------------- licence model ---------------- */
+  /* ---- أجهزة مستنية (pendingDevices) — الشكل من نسخة 1.25 ----
+     pendingDevices: map<deviceId, { platform, screen, at, code: null | { salt, hash, iter, at, exp } }> */
+  function pdDecode(f) {
+    var m = (f && f.mapValue && f.mapValue.fields) || {};
+    var out = {};
+    Object.keys(m).forEach(function (k) {
+      var v = (m[k] && m[k].mapValue && m[k].mapValue.fields) || {};
+      var c = (v.code && v.code.mapValue && v.code.mapValue.fields) || null;
+      out[k] = {
+        platform: str(v.platform),
+        screen: str(v.screen),
+        at: str(v.at),
+        code: c ? {
+          salt: str(c.salt), hash: str(c.hash), iter: Number((c.iter || {}).integerValue || 0) || 0,
+          at: str(c.at), exp: str(c.exp)
+        } : null
+      };
+    });
+    return out;
+  }
+  function pdEncode(map) {
+    var fields = {};
+    Object.keys(map || {}).forEach(function (k) {
+      var d = map[k] || {};
+      var f = {
+        platform: { stringValue: d.platform || '' },
+        screen: { stringValue: d.screen || '' },
+        at: { stringValue: d.at || nowISO() }
+      };
+      f.code = d.code ? {
+        mapValue: {
+          fields: {
+            salt: { stringValue: d.code.salt || '' },
+            hash: { stringValue: d.code.hash || '' },
+            iter: { integerValue: String(d.code.iter || 120000) },
+            at: { stringValue: d.code.at || '' },
+            exp: { stringValue: d.code.exp || '' }
+          }
+        }
+      } : { nullValue: null };
+      fields[k] = { mapValue: { fields: f } };
+    });
+    return { mapValue: { fields: fields } };
+  }
+
   function parseDoc(d) {
     var f = (d && d.fields) || {};
     var arr = ((f.devices || {}).arrayValue || {}).values || [];
@@ -195,7 +240,9 @@
       trialEndsAt: ts(f.trialEndsAt),
       expiresAt: ts(f.expiresAt),
       activatedAt: ts(f.activatedAt),
-      lastSeen: str(f.lastSeen)
+      lastSeen: str(f.lastSeen),
+      release: str(f.release),
+      pendingDevices: pdDecode(f.pendingDevices)
     };
   }
   function stateOf(s) {
@@ -238,9 +285,44 @@
   function devWord(n) { return n === 1 ? 'جهاز' : n === 2 ? 'جهازين' : (n >= 3 && n <= 10) ? 'أجهزة' : 'جهاز'; }
   function needsDecision(s) { var m = stateOf(s).mode; return m === 'pending' || m === 'expired'; }
 
-  /* طلبات الأجهزة: الشكل النهائي جاي مع نسخة 1.25 من برنامج الكاشير.
-     لحد ما يوصل، الدالة دي بترجع فاضي والشاشة بتشتغل على الحسابات بس. */
-  function deviceRequests() { return []; }
+  /* طلبات الأجهزة: بتتقرا من pendingDevices جوه مستند كل حساب. */
+  function deviceRequests() {
+    var out = [];
+    S.shops.forEach(function (s) {
+      var map = s.pendingDevices || {};
+      Object.keys(map).forEach(function (id) {
+        out.push({ shop: s, deviceId: id, d: map[id], at: map[id].at || '', html: pdRowHTML(s, id, map[id]) });
+      });
+    });
+    out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    return out;
+  }
+  function platIcon(p) {
+    return /أندرويد/.test(p) ? ICON.phone : (/ويندوز/.test(p) ? ICON.desktop : ICON.globe);
+  }
+  function codeLeft(d) {
+    if (!d || !d.code || !d.code.exp) return null;
+    var ms = new Date(d.code.exp).getTime() - Date.now();
+    return isNaN(ms) ? null : Math.max(0, Math.round(ms / 1000));
+  }
+  function pdRowHTML(s, id, d) {
+    d = d || {};
+    var left = codeLeft(d);
+    var chip = left === null ? '' : (left > 0
+      ? '<span class="chip green">كود صالح · باقي ' + Math.ceil(left / 60) + ' د</span>'
+      : '<span class="chip red">الكود انتهى</span>');
+    return '<div class="card pd">' +
+      '<div class="dev"><div class="plat">' + platIcon(d.platform).replace('width="24"', 'width="16"') + '</div>' +
+      '<div class="dm"><b>' + esc(d.platform || 'جهاز') + (d.screen ? (' · ' + esc(d.screen)) : '') + '</b>' +
+      '<span>' + esc(accName(s)) + (s.username ? (' · @' + esc(s.username)) : '') + '</span>' +
+      '<span>' + esc(d.at ? ('طلب ' + fmtDT(d.at)) : 'مفيش وقت مسجل') + '</span></div>' + chip + '</div>' +
+      '<div class="tiny muted ltr" style="opacity:.5;margin:2px 0 9px">' + esc(id) + '</div>' +
+      '<div class="acts" style="margin:0">' +
+      '<button class="btn primary sm" data-act="pd-approve" data-id="' + esc(s.id) + '" data-dev="' + esc(id) + '">موافقة</button>' +
+      '<button class="btn sm" data-act="pd-code" data-id="' + esc(s.id) + '" data-dev="' + esc(id) + '">كود للعميل</button>' +
+      '<button class="btn sm danger" data-act="pd-reject" data-id="' + esc(s.id) + '" data-dev="' + esc(id) + '">رفض</button>' +
+      '</div></div>';
+  }
 
   /* ---------------- api ---------------- */
   async function listShops() {
@@ -264,6 +346,24 @@
       body: JSON.stringify({ fields: fields })
     });
   }
+  function shopDocName(id) { return 'projects/' + FB.projectId + '/databases/(default)/documents/shops/' + id; }
+  async function getShopRaw(id) {
+    var token = await ensureToken();
+    return fbReq(FB_DOCS + '/shops/' + id, { headers: { Authorization: 'Bearer ' + token } });
+  }
+  /* كتابة واحدة بماسك وشرط نسخة: لو حد عدّل المستند في نفس اللحظة، الكتابة بترفض بدل ما تمسح شغله. */
+  async function commitShop(id, fields, mask, updateTime) {
+    var token = await ensureToken();
+    var w = { update: { name: shopDocName(id), fields: fields }, updateMask: { fieldPaths: mask } };
+    if (updateTime) w.currentDocument = { updateTime: updateTime };
+    return fbReq(FB_DOCS + ':commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ writes: [w] })
+    });
+  }
+  function isPrecondition(e) { return /FAILED_PRECONDITION|stored version|version does not match/i.test(String((e && e.message) || '')); }
+
   async function deleteShop(id) {
     var token = await ensureToken();
     return fbReq(FB_DOCS + '/shops/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
@@ -466,9 +566,10 @@
     var reqs = deviceRequests();
     var pend = sortShops(S.shops.filter(needsDecision));
     var html = bannerHTML();
-    if (reqs.length) {
-      html += '<div class="sec-t">أجهزة مستنية موافقتك · ' + reqs.length + '</div>' + reqs.map(function (r) { return r.html; }).join('');
-    }
+    html += '<div class="sec-t">أجهزة مستنية موافقتك · ' + reqs.length + '</div>';
+    html += reqs.length
+      ? reqs.map(function (r) { return r.html; }).join('')
+      : '<div class="card empty" style="padding:18px 12px"><b>مفيش أجهزة مستنية</b>أول ما جهاز جديد يطلب التفعيل هيظهر هنا على طول.</div>';
     html += '<div class="sec-t">حسابات محتاجة قرار · ' + pend.length + '</div>';
     if (!pend.length) {
       html += '<div class="card empty"><b>مفيش حاجة مستنية</b>كل الحسابات مفعّلة أو لسه في التجربة.' +
@@ -599,6 +700,11 @@
       '<button class="btn danger" data-act="delete" data-id="' + esc(s.id) + '">حذف الحساب</button>' +
       '</div>' +
 
+      (function () {
+        var pds = s.pendingDevices || {}, keys = Object.keys(pds);
+        if (!keys.length) return '';
+        return '<div class="sec-t">مستني موافقتك · ' + keys.length + '</div>' + keys.map(function (k) { return pdRowHTML(s, k, pds[k]); }).join('');
+      })() +
       '<div class="sec-t">الأجهزة · ' + devs.length + '</div>' +
       '<div class="card" style="padding:4px 12px">' + (devs.length ? devs.map(function (e) { return devRow(s, e); }).join('') : '<div class="empty" style="padding:18px 0">مفيش أجهزة مسجلة على الحساب ده</div>') + '</div>' +
       '<div class="note">تاريخ تسجيل الجهاز محفوظ كتاريخ بس من غير ساعة، لأن البرنامج بيسجله كده. آخر اتصال بالسيرفر مش سجل دخول، هو آخر مرة الجهاز كلّم السيرفر.</div>';
@@ -774,10 +880,133 @@
     setBusy(true);
     try {
       var list = (s.devices || []).filter(function (e) { return e !== dev; });
-      await patchShop(s.id, { devices: { arrayValue: { values: list.map(function (v) { return { stringValue: v }; }) } } }, ['devices']);
+      var raw = await getShopRaw(s.id);
+      await commitShop(s.id, {
+        devices: { arrayValue: { values: list.map(function (v) { return { stringValue: v }; }) } },
+        release: { stringValue: nowISO() }
+      }, ['devices', 'release'], raw.updateTime);
       await afterWrite('اتحرر الجهاز');
     } catch (e) { toast(fbErrText(e), 'err'); }
     setBusy(false);
+  };
+
+  /* ---- أجهزة مستنية: موافقة / كود / رفض ---- */
+  function devEntry(dev, d) {
+    var ymd = new Date().toISOString().slice(0, 10);
+    return dev + '|' + (d.platform || 'جهاز') + '|' + ymd + '|' + (d.screen || '');
+  }
+  async function pdWrite(id, mutate) {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var raw = await getShopRaw(id);
+      var cur = parseDoc(raw);
+      var fields = mutate(cur);
+      if (!fields) return false;
+      try {
+        await commitShop(id, fields.fields, fields.mask, raw.updateTime);
+        return true;
+      } catch (e) {
+        if (attempt === 0 && isPrecondition(e)) continue;
+        throw e;
+      }
+    }
+    return false;
+  }
+  ACT['pd-approve'] = async function (el) {
+    var id = el.dataset.id, dev = el.dataset.dev;
+    var s = shopById(id); if (!s) return;
+    var d = (s.pendingDevices || {})[dev] || {};
+    if (!await ask('موافقة على الجهاز؟', (d.platform || 'جهاز') + (d.screen ? (' · ' + d.screen) : '') + ' على حساب ' + accName(s) + ' — هيتسجل من غير كود.', 'موافقة')) return;
+    setBusy(true);
+    try {
+      var ok = await pdWrite(id, function (cur) {
+        var map = cur.pendingDevices || {};
+        if (!map[dev]) return null;
+        var dd = map[dev];
+        delete map[dev];
+        var list = (cur.devices || []).slice();
+        if (!list.some(function (x) { return devKey(x) === dev; })) list.push(devEntry(dev, dd));
+        return {
+          fields: {
+            devices: { arrayValue: { values: list.map(function (v) { return { stringValue: v }; }) } },
+            pendingDevices: pdEncode(map)
+          }, mask: ['devices', 'pendingDevices']
+        };
+      });
+      if (!ok) toast('الجهاز مش مستني خلاص');
+      else await afterWrite('اتوافق على الجهاز ✔');
+    } catch (e) { toast(fbErrText(e), 'err'); }
+    setBusy(false);
+  };
+  ACT['pd-reject'] = async function (el) {
+    var id = el.dataset.id, dev = el.dataset.dev;
+    var s = shopById(id); if (!s) return;
+    var d = (s.pendingDevices || {})[dev] || {};
+    if (!await ask('رفض الجهاز؟', (d.platform || 'جهاز') + (d.screen ? (' · ' + d.screen) : '') + ' هيتشال من الطلبات. العميل يقدر يطلب تاني بعدين.', 'رفض', true)) return;
+    setBusy(true);
+    try {
+      var ok = await pdWrite(id, function (cur) {
+        var map = cur.pendingDevices || {};
+        if (!map[dev]) return null;
+        delete map[dev];
+        return { fields: { pendingDevices: pdEncode(map) }, mask: ['pendingDevices'] };
+      });
+      if (!ok) toast('الجهاز مش مستني خلاص');
+      else await afterWrite('اترفض');
+    } catch (e) { toast(fbErrText(e), 'err'); }
+    setBusy(false);
+  };
+  function b64(buf) {
+    var b = new Uint8Array(buf), s = '';
+    for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s);
+  }
+  async function makeCode() {
+    var a = new Uint32Array(1), digits = '';
+    while (digits.length < 6) { crypto.getRandomValues(a); digits += String(a[0] % 10); }
+    var salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    var key = await crypto.subtle.importKey('raw', new TextEncoder().encode(digits), { name: 'PBKDF2' }, false, ['deriveBits']);
+    var bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 120000, hash: 'SHA-256' }, key, 256);
+    return { digits: digits, salt: salt, hash: b64(bits), iter: 120000 };
+  }
+  ACT['pd-code'] = async function (el) {
+    var id = el.dataset.id, dev = el.dataset.dev;
+    var s = shopById(id); if (!s) return;
+    setBusy(true);
+    try {
+      var c = await makeCode();
+      var at = nowISO(), exp = new Date(Date.now() + 10 * 60000).toISOString();
+      var ok = await pdWrite(id, function (cur) {
+        var map = cur.pendingDevices || {};
+        if (!map[dev]) return null;
+        map[dev].code = { salt: c.salt, hash: c.hash, iter: c.iter, at: at, exp: exp };
+        return { fields: { pendingDevices: pdEncode(map) }, mask: ['pendingDevices'] };
+      });
+      if (!ok) { toast('الجهاز مش مستني خلاص'); setBusy(false); return; }
+      showCode(c.digits, exp, dev);
+      await afterWrite();
+    } catch (e) { toast(fbErrText(e), 'err'); }
+    setBusy(false);
+  };
+  var codeTimer = null;
+  function showCode(digits, exp, dev) {
+    var m = $('#codemask'); if (!m) return;
+    $('#code-digits').textContent = digits.slice(0, 3) + ' ' + digits.slice(3);
+    $('#code-sub').textContent = 'اقرا الأرقام دي للعميل وهو بيكتبها في برنامج الكاشير.';
+    m.hidden = false;
+    if (codeTimer) clearInterval(codeTimer);
+    var tick = function () {
+      var left = Math.max(0, Math.round((new Date(exp).getTime() - Date.now()) / 1000));
+      var mm = Math.floor(left / 60), ss = String(left % 60);
+      if (ss.length < 2) ss = '0' + ss;
+      $('#code-exp').textContent = left > 0 ? ('باقي ' + mm + ':' + ss + ' — الكود بيتقفل لوحده') : 'الكود انتهى — اعمل واحد جديد';
+      if (left <= 0 && codeTimer) { clearInterval(codeTimer); codeTimer = null; }
+    };
+    tick();
+    codeTimer = setInterval(tick, 1000);
+  }
+  ACT['code-close'] = function () {
+    var m = $('#codemask'); if (m) m.hidden = true;
+    if (codeTimer) { clearInterval(codeTimer); codeTimer = null; }
   };
 
   ACT['delete'] = async function (el) {

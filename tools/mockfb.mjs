@@ -35,6 +35,19 @@ function seed() {
       expiresAt: null, activatedAt: null, lastSeen: new Date(now - i * 3600e3).toISOString(),
     });
   }
+  const pdAt = new Date(now - 4 * 60000).toISOString();
+  const pdAt2 = new Date(now - 40 * 60000).toISOString();
+  const codeExp = new Date(now + 7 * 60000).toISOString();
+  list.find((x) => x.uid === 'u_elsalam').pendingDevices = {
+    d77ab1c2: { platform: 'أندرويد', screen: '393×851', at: pdAt, code: null },
+  };
+  list.find((x) => x.uid === 'u_smart9').pendingDevices = {
+    d55ee9a1: { platform: 'ويندوز', screen: '1920×1080', at: pdAt2, code: { salt: 'c2FsdA==', hash: 'aGFzaA==', iter: 120000, at: pdAt2, exp: codeExp } },
+  };
+  list.find((x) => x.uid === 'u_masry').pendingDevices = {
+    d11aa22b: { platform: 'متصفح', screen: '1280×720', at: pdAt, code: null },
+  };
+  list.forEach((x) => { x._ut = new Date(now - 3600e3).toISOString(); });
   return list;
 }
 
@@ -49,7 +62,18 @@ function toDoc(s) {
   };
   if (s.expiresAt) f.expiresAt = iso(s.expiresAt);
   if (s.activatedAt) f.activatedAt = iso(s.activatedAt);
-  return { name: PREFIX + '/shops/' + s.uid, fields: f };
+  if (s.release) f.release = strv(s.release);
+  const pd = {};
+  for (const k in (s.pendingDevices || {})) {
+    const d = s.pendingDevices[k];
+    const df = { platform: strv(d.platform || ''), screen: strv(d.screen || ''), at: strv(d.at || '') };
+    df.code = d.code
+      ? { mapValue: { fields: { salt: strv(d.code.salt), hash: strv(d.code.hash), iter: intv(d.code.iter), at: strv(d.code.at), exp: strv(d.code.exp) } } }
+      : { nullValue: null };
+    pd[k] = { mapValue: { fields: df } };
+  }
+  f.pendingDevices = { mapValue: { fields: pd } };
+  return { name: PREFIX + '/shops/' + s.uid, fields: f, updateTime: s._ut };
 }
 
 function readBody(req) {
@@ -90,6 +114,8 @@ const server = createServer(async (req, res) => {
     return send(200, { id_token: 'tok-owner-2', refresh_token: 'ref-owner', expires_in: '3600', user_id: OWNER });
   }
 
+  if (p === '/__state') return send(200, { shops });
+
   // ---- firestore ----
   if (p.startsWith('/docs/shops')) {
     const auth = String(req.headers.authorization || '');
@@ -108,6 +134,7 @@ const server = createServer(async (req, res) => {
     const id = decodeURIComponent(rest.replace(/^\//, ''));
     const s = shops.find((x) => x.uid === id);
     if (!s) return send(404, { error: { message: 'NOT_FOUND' } });
+    if (req.method === 'GET') return send(200, toDoc(s));
     if (req.method === 'DELETE') {
       shops.splice(shops.indexOf(s), 1);
       return send(200, {});
@@ -134,6 +161,50 @@ const server = createServer(async (req, res) => {
       }
       return send(200, toDoc(s));
     }
+  }
+
+  if (p === '/docs:commit') {
+    const auth = String(req.headers.authorization || '');
+    if (auth !== 'Bearer tok-owner' && auth !== 'Bearer tok-owner-2') {
+      return send(403, { error: { message: 'Missing or insufficient permissions.' } });
+    }
+    let j = {};
+    try { j = JSON.parse(body); } catch (e) { }
+    const w = (j.writes || [])[0] || {};
+    const name = (w.update || {}).name || '';
+    const id = name.split('/shops/')[1];
+    const s = shops.find((x) => x.uid === id);
+    if (!s) return send(404, { error: { message: 'NOT_FOUND' } });
+    if (w.currentDocument && w.currentDocument.updateTime && w.currentDocument.updateTime !== s._ut) {
+      return send(400, { error: { status: 'FAILED_PRECONDITION', message: 'the stored version does not match the required base version' } });
+    }
+    const f = (w.update || {}).fields || {};
+    const keys = ((w.updateMask || {}).fieldPaths) || Object.keys(f);
+    for (const k of keys) {
+      const v = f[k] || {};
+      if (k === 'devices') s.devices = ((v.arrayValue || {}).values || []).map((x) => x.stringValue);
+      else if (k === 'release') s.release = v.stringValue;
+      else if (k === 'pendingDevices') {
+        const out = {};
+        const mf = ((v.mapValue || {}).fields) || {};
+        for (const did in mf) {
+          const df = ((mf[did].mapValue || {}).fields) || {};
+          const cf = ((df.code || {}).mapValue || {}).fields;
+          out[did] = {
+            platform: (df.platform || {}).stringValue || '',
+            screen: (df.screen || {}).stringValue || '',
+            at: (df.at || {}).stringValue || '',
+            code: cf ? { salt: cf.salt.stringValue, hash: cf.hash.stringValue, iter: Number(cf.iter.integerValue), at: cf.at.stringValue, exp: cf.exp.stringValue } : null,
+          };
+        }
+        s.pendingDevices = out;
+      } else if (k === 'status') s.status = v.stringValue;
+      else if (k === 'expiresAt') s.expiresAt = v.timestampValue;
+      else if (k === 'activatedAt') s.activatedAt = v.timestampValue;
+      else throw new Error('mock commit: unhandled field ' + k);
+    }
+    s._ut = new Date().toISOString();
+    return send(200, { writeResults: [{}] });
   }
 
   send(404, { error: { message: 'no route ' + p } });
