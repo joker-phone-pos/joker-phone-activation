@@ -368,7 +368,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   var DEV_PRICE = 200;      /* سعر الجهاز الإضافي في السنة — ج.م */
   var TRIAL_DAYS = 7;
   var WARN_DAYS = 14;
-  var VERSION = '1.0.4';
+  var VERSION = '1.0.5';
 
   var TZ = 'Africa/Cairo';
   var SK_SESSION = 'jka.session';
@@ -410,6 +410,46 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
     var t = Date.parse(iso);
     if (isNaN(t)) return null;
     return Math.ceil((t - Date.now()) / 864e5);
+  }
+  /* 1.0.5: مدد التفعيل — شهر / 3 شهور / 6 شهور / سنة / مدى الحياة */
+  var LIFE_ISO = '2099-12-31T23:59:59.000Z';
+  function addMonths(iso, m) {
+    var d = iso ? new Date(iso) : new Date();
+    if (isNaN(d.getTime())) d = new Date();
+    var x = new Date(d.getTime());
+    var day = x.getDate();
+    x.setMonth(x.getMonth() + m);
+    if (x.getDate() < day) x.setDate(0);
+    return x.toISOString();
+  }
+  function termFor() {
+    var el = $('#years');
+    var v = String(el ? el.value : '12');
+    if (v === 'life') return { months: 0, life: true, label: 'مدى الحياة' };
+    var m = parseInt(v, 10);
+    if (!(m > 0)) m = 12;
+    var label = m === 1 ? 'شهر' : (m === 3 ? '3 شهور' : (m === 6 ? '6 شهور' : 'سنة'));
+    return { months: m, life: false, label: label };
+  }
+  function isLife(s) {
+    try {
+      if (!s) return false;
+      if (s.lifetime || String(s.lastTerm || '') === 'life') return true;
+      var e = s.expiresAt ? Date.parse(s.expiresAt) : 0;
+      return !!e && e > Date.parse('2090-01-01T00:00:00Z');
+    } catch (e) { return false; }
+  }
+  function termLabelOf(s) {
+    try {
+      if (s && s.lifetime) return 'مدى الحياة';
+      var t = String((s && s.lastTerm) || '');
+      if (t === 'life') return 'مدى الحياة';
+      if (t === '1') return 'شهر';
+      if (t === '3') return '3 شهور';
+      if (t === '6') return '6 شهور';
+      if (t === '12') return 'سنة';
+      return '';
+    } catch (e) { return ''; }
   }
   function addYears(iso, n) {
     var d = iso ? new Date(iso) : new Date();
@@ -591,6 +631,9 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
       activatedAt: ts(f.activatedAt),
       lastSeen: str(f.lastSeen),
       release: str(f.release),
+      lifetime: !!((f.lifetime || {}).booleanValue),
+      lastTerm: str(f.lastTerm),
+      lastTermAt: ts(f.lastTermAt),
       pendingDevices: pdDecode(f.pendingDevices)
     };
   }
@@ -636,11 +679,13 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   function devKey(e) { return String(e || '').split('|')[0]; }
   function devParts(e) {
     var p = String(e || '').split('|');
-    return { id: p[0] || '', platform: p[1] || '', date: p[2] || '', screen: p[3] || '' };
+    return { id: p[0] || '', platform: p[1] || '', date: p[2] || '', screen: p[3] || '',
+      name: p[4] || '', city: p[5] || '', country: p[6] || '', lastSeen: p[7] || '' };
   }
   function statusChip(s) {
     var st = stateOf(s);
     if (st.mode === 'active') {
+      if (isLife(s)) return '<span class="chip green">مفعّل · مدى الحياة</span>';
       var warn = st.left !== null && st.left <= WARN_DAYS;
       return '<span class="chip ' + (warn ? 'amber' : 'green') + '">مفعّل · باقي ' + st.left + ' يوم</span>';
     }
@@ -1107,11 +1152,14 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   function devRow(s, e) {
     var p = devParts(e);
     var ic = /أندرويد/.test(p.platform) ? ICON.phone : (/ويندوز/.test(p.platform) ? ICON.desktop : ICON.globe);
-    var when = p.date ? ('اتسجل ' + fmtD(p.date)) : 'مفيش تاريخ تسجيل';
+    var title = p.name || p.platform || 'غير معروف';
+    var place = (p.city && p.country) ? (p.city + '، ' + p.country) : (p.city || p.country || 'غير معروف');
+    var seen = p.lastSeen ? fmtDT(p.lastSeen) : (p.date ? ('اتسجل ' + fmtD(p.date)) : 'غير معروف');
     return '<div class="dev">' +
       '<div class="plat">' + ic.replace('width="24"', 'width="15"') + '</div>' +
-      '<div class="dm"><b>' + esc(p.platform || 'جهاز') + (p.screen ? (' · ' + esc(p.screen)) : '') + '</b>' +
-      '<span>' + esc(when) + (p.date ? ' (تاريخ بس)' : '') + '</span></div>' +
+      '<div class="dm"><b>' + esc(title) + '</b>' +
+      '<span>المكان: ' + esc(place) + ' · آخر ظهور: ' + esc(seen) + '</span>' +
+      '<span class="ltr tiny" style="opacity:.65">' + esc(p.id || '—') + (p.screen ? (' · ' + esc(p.screen)) : '') + '</span></div>' +
       '<button class="btn sm danger" data-act="release" data-id="' + esc(s.id) + '" data-dev="' + esc(e) + '">تحرير</button>' +
       '</div>';
   }
@@ -1123,7 +1171,9 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
     var st = stateOf(s);
     var devs = s.devices || [];
     var wa = waLink(s);
-    var years = '<select class="years" id="years"><option value="1">سنة</option><option value="2">سنتين</option><option value="3">3 سنين</option></select>';
+    var years = '<select class="years" id="years">' +
+      '<option value="1">شهر</option><option value="3">3 شهور</option><option value="6">6 شهور</option>' +
+      '<option value="12" selected>سنة</option><option value="life">مدى الحياة</option></select>';
     var primary = (st.mode === 'active')
       ? years + '<button class="btn primary" data-act="renew" data-id="' + esc(s.id) + '">تجديد</button>'
       : years + '<button class="btn primary" data-act="activate" data-id="' + esc(s.id) + '">تفعيل</button>';
@@ -1141,7 +1191,8 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
       '<div><span>اتعمل في</span><b class="small">' + esc(fmtDT(s.createdAt)) + '</b></div>' +
       '<div><span>اتفعّل في</span><b class="small">' + esc(s.activatedAt ? fmtDT(s.activatedAt) : 'لسه') + '</b></div>' +
       '<div><span>نهاية التجربة</span><b class="small">' + esc(fmtDT(s.trialEndsAt)) + '</b></div>' +
-      '<div><span>نهاية الاشتراك</span><b class="small">' + esc(fmtDT(s.expiresAt)) + '</b></div>' +
+      '<div><span>المدة المتفعّلة</span><b class="small">' + esc(termLabelOf(s) || '—') + (s.lastTermAt ? (' · ' + esc(fmtDT(s.lastTermAt))) : '') + '</b></div>' +
+      '<div><span>نهاية الاشتراك</span><b class="small">' + esc(isLife(s) ? 'مدى الحياة' : fmtDT(s.expiresAt)) + '</b></div>' +
       '<div><span>الأجهزة</span><b class="num">' + devs.length + ' من ' + (s.unlimited ? 'غير محدود' : allowance(s)) + '</b></div>' +
       '<div><span>أجهزة مدفوعة</span><b class="num">' + Number(s.extraDevices || 0) + ' × ' + DEV_PRICE + ' ج</b></div>' +
       '</div>' +
@@ -1167,7 +1218,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
       })() +
       '<div class="sec-t">الأجهزة · ' + devs.length + '</div>' +
       '<div class="card" style="padding:4px 12px">' + (devs.length ? devs.map(function (e) { return devRow(s, e); }).join('') : '<div class="empty" style="padding:18px 0">مفيش أجهزة مسجلة على الحساب ده</div>') + '</div>' +
-      '<div class="note">تاريخ تسجيل الجهاز محفوظ كتاريخ بس من غير ساعة، لأن البرنامج بيسجله كده. آخر اتصال بالسيرفر مش سجل دخول، هو آخر مرة الجهاز كلّم السيرفر.</div>';
+      '<div class="note">كل جهاز بيبعت اسمه ومكانه التقريبي (مدينة وبلد من الشبكة) ومعرّفه أول ما يفتح البرنامج. الأجهزة القديمة اللي اتسجلت قبل التحديث هتظهر «غير معروف» لحد ما تفتح البرنامج الجديد.</div>';
     box.innerHTML = html;
   }
 
@@ -1275,15 +1326,24 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
 
   ACT['activate'] = async function (el) {
     var s = shopById(el.dataset.id); if (!s) return;
-    var y = yearsFor();
-    if (!await ask('تفعيل ' + (s.shopName || s.username) + '؟', 'الحساب هيتفتح لمدة ' + (y === 1 ? 'سنة' : y === 2 ? 'سنتين' : '3 سنين') + ' من دلوقتي، وهيقفل عند العميل أول ما يفتح النت.', 'تفعيل', false)) return;
+    var t = termFor();
+    var end = t.life ? LIFE_ISO : addMonths(nowISO(), t.months);
+    var msg = t.life
+      ? 'الحساب هيتفتح مدى الحياة من غير تاريخ نهاية.'
+      : ('الحساب هيتفتح لمدة ' + t.label + ' من دلوقتي، لحد ' + fmtDT(end) + '.');
+    if (!await ask('تفعيل ' + (s.shopName || s.username) + '؟', msg, 'تفعيل', false)) return;
     setBusy(true);
     try {
-      await patchShop(s.id, {
+      var f = {
         status: { stringValue: 'active' },
         activatedAt: { timestampValue: nowISO() },
-        expiresAt: { timestampValue: addYears(nowISO(), y) }
-      }, ['status', 'activatedAt', 'expiresAt']);
+        expiresAt: { timestampValue: end },
+        lastTerm: { stringValue: t.life ? 'life' : String(t.months) },
+        lastTermAt: { timestampValue: nowISO() }
+      };
+      if (t.life) f.lifetime = { booleanValue: true };
+      await patchShop(s.id, f, ['status', 'activatedAt', 'expiresAt', 'lastTerm', 'lastTermAt'].concat(t.life ? ['lifetime'] : []));
+      if (t.life) { try { await patchShop(s.id, { unlimited: { booleanValue: true } }, ['unlimited']); } catch (e) { } }
       await afterWrite('اتفعّل ✔');
     } catch (e) { toast(fbErrText(e), 'err'); }
     setBusy(false);
@@ -1291,15 +1351,24 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
 
   ACT['renew'] = async function (el) {
     var s = shopById(el.dataset.id); if (!s) return;
-    var y = yearsFor();
+    var t = termFor();
     var base = (s.expiresAt && Date.parse(s.expiresAt) > Date.now()) ? s.expiresAt : nowISO();
-    if (!await ask('تجديد ' + (s.shopName || s.username) + '؟', 'هيزود ' + (y === 1 ? 'سنة' : y === 2 ? 'سنتين' : '3 سنين') + ' على الاشتراك الحالي، لحد ' + fmtDT(addYears(base, y)) + '.', 'تجديد', false)) return;
+    var end = t.life ? LIFE_ISO : addMonths(base, t.months);
+    var msg = t.life
+      ? 'الاشتراك هيتحول لمدى الحياة من غير تاريخ نهاية.'
+      : ('هيزود ' + t.label + ' على الاشتراك الحالي، لحد ' + fmtDT(end) + '.');
+    if (!await ask('تجديد ' + (s.shopName || s.username) + '؟', msg, 'تجديد', false)) return;
     setBusy(true);
     try {
-      await patchShop(s.id, {
+      var f2 = {
         status: { stringValue: 'active' },
-        expiresAt: { timestampValue: addYears(base, y) }
-      }, ['status', 'expiresAt']);
+        expiresAt: { timestampValue: end },
+        lastTerm: { stringValue: t.life ? 'life' : String(t.months) },
+        lastTermAt: { timestampValue: nowISO() }
+      };
+      if (t.life) f2.lifetime = { booleanValue: true };
+      await patchShop(s.id, f2, ['status', 'expiresAt', 'lastTerm', 'lastTermAt'].concat(t.life ? ['lifetime'] : []));
+      if (t.life) { try { await patchShop(s.id, { unlimited: { booleanValue: true } }, ['unlimited']); } catch (e) { } }
       await afterWrite('اتجدد ✔');
     } catch (e) { toast(fbErrText(e), 'err'); }
     setBusy(false);
