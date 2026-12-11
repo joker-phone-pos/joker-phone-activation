@@ -4,7 +4,7 @@
 
 !define APPNAME "Joker Phone Activation"
 !define APPNAMEAR "التفعيل - الجوكر فون"
-!define VERSION "1.0.3"
+!define VERSION "1.0.4"
 !define PUBLISHER "Joker Phone"
 !define EXENAME "Joker Phone Activation.exe"
 

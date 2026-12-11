@@ -19,7 +19,7 @@ $BT/aapt2 link -o $OUT/base.apk -I $JAR \
   --manifest $APP/AndroidManifest.xml \
   -A $APP/assets \
   --min-sdk-version 23 --target-sdk-version 34 \
-  --version-code 103 --version-name "1.0.3" \
+  --version-code 104 --version-name "1.0.4" \
   $OUT/res.zip
 
 echo "== 2. javac"
@@ -44,11 +44,11 @@ fi
 PW=$(cat $KSPW)
 
 echo "== 6. sign"
-rm -f /downloads/Joker-Phone-Activation-1.0.3.apk
+rm -f /downloads/Joker-Phone-Activation-1.0.4.apk
 $BT/apksigner sign --ks $KS --ks-key-alias jokerac --ks-pass pass:"$PW" --key-pass pass:"$PW" \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-  --out /downloads/Joker-Phone-Activation-1.0.3.apk $OUT/aligned.apk
+  --out /downloads/Joker-Phone-Activation-1.0.4.apk $OUT/aligned.apk
 
 echo "== 7. verify"
-$BT/apksigner verify --print-certs /downloads/Joker-Phone-Activation-1.0.3.apk
-ls -l /downloads/Joker-Phone-Activation-1.0.3.apk
+$BT/apksigner verify --print-certs /downloads/Joker-Phone-Activation-1.0.4.apk
+ls -l /downloads/Joker-Phone-Activation-1.0.4.apk

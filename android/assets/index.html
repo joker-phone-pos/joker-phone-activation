@@ -368,7 +368,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   var DEV_PRICE = 200;      /* سعر الجهاز الإضافي في السنة — ج.م */
   var TRIAL_DAYS = 7;
   var WARN_DAYS = 14;
-  var VERSION = '1.0.3';
+  var VERSION = '1.0.4';
 
   var TZ = 'Africa/Cairo';
   var SK_SESSION = 'jka.session';
@@ -605,6 +605,12 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
       deviceName: str(f.deviceName),
       platform: str(f.platform),
       screen: str(f.screen),
+      os: str(f.os),
+      city: str(f.city),
+      country: str(f.country),
+      ipHash: str(f.ipHash),
+      tz: str(f.tz),
+      lang: str(f.lang),
       status: str(f.status) || 'pending',
       createdAt: ts(f.createdAt),
       lastSeen: ts(f.lastSeen),
@@ -1005,11 +1011,16 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
     } else {
       html += areqs.map(function (r) {
         var when = r.createdAt ? fmtDT(r.createdAt) : '—';
+        var place = (r.city && r.country) ? (r.city + '، ' + r.country) : (r.city || r.country || (r.tz ? ('غير معروف (توقيت ' + r.tz + ')') : 'غير معروف'));
+        var dev = r.deviceName || r.platform || 'غير معروف';
         return '<div class="card"><div class="acc-top"><div><b>' + esc(r.shopName || r.username || r.id) + '</b>' +
           '<div class="tiny muted ltr">@' + esc(r.username || r.id) + '</div></div><span class="pill warn">مستني موافقة</span></div>' +
-          '<div class="tiny muted" style="margin:8px 0 10px">' +
-          'الجهاز: ' + esc(r.deviceName || r.platform || '—') + (r.screen ? (' · ' + esc(r.screen)) : '') + ' · ' + esc(when) + '</div>' +
-          '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+          '<div class="tiny" style="margin:10px 0 4px;line-height:1.9">' +
+          '<div><span class="muted">الجهاز:</span> <b>' + esc(dev) + '</b></div>' +
+          '<div><span class="muted">المكان:</span> <b>' + esc(place) + '</b></div>' +
+          '<div><span class="muted">التاريخ:</span> <b>' + esc(when) + '</b></div>' +
+          '</div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
           '<button class="btn primary sm" data-act="acc-approve" data-id="' + esc(r.id) + '">موافقة</button>' +
           '<button class="btn sm danger" data-act="acc-reject" data-id="' + esc(r.id) + '">رفض</button>' +
           '</div></div>';
