@@ -368,7 +368,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   var DEV_PRICE = 200;      /* سعر الجهاز الإضافي في السنة — ج.م */
   var TRIAL_DAYS = 7;
   var WARN_DAYS = 14;
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.2';
 
   var TZ = 'Africa/Cairo';
   var SK_SESSION = 'jka.session';
@@ -426,6 +426,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
 
   /* ---------------- state ---------------- */
   var S = {
+    areqs: [],
     session: lsGet(SK_SESSION) || null,
     shops: [],
     cacheAt: '',
@@ -593,6 +594,23 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
       pendingDevices: pdDecode(f.pendingDevices)
     };
   }
+  function parseReq(d) {
+    var f = (d && d.fields) || {};
+    return {
+      id: String((d && d.name) || '').split('/').pop(),
+      uid: str(f.uid),
+      username: str(f.username),
+      shopName: str(f.shopName),
+      deviceId: str(f.deviceId),
+      deviceName: str(f.deviceName),
+      platform: str(f.platform),
+      screen: str(f.screen),
+      status: str(f.status) || 'pending',
+      createdAt: ts(f.createdAt),
+      lastSeen: ts(f.lastSeen),
+      decidedAt: ts(f.decidedAt)
+    };
+  }
   function stateOf(s) {
     if (s.status === 'blocked') return { mode: 'blocked' };
     if (s.status === 'limit') return { mode: 'limit' };
@@ -692,6 +710,50 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
     }
     return out;
   }
+  async function listAccountRequests() {
+    var token = await ensureToken();
+    var body = {
+      structuredQuery: {
+        from: [{ collectionId: 'account_requests' }],
+        where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+        limit: 200
+      }
+    };
+    var j = await fbReq(FB_DOCS + ':runQuery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(body)
+    });
+    var rows = Array.isArray(j) ? j : [j];
+    var out = [];
+    rows.forEach(function (r) { if (r && r.document) out.push(parseReq(r.document)); });
+    return out;
+  }
+  async function decideRequest(r, decision) {
+    var token = await ensureToken();
+    var nowIso = new Date().toISOString();
+    var mask = 'updateMask.fieldPaths=status&updateMask.fieldPaths=decidedAt&updateMask.fieldPaths.decidedBy=1';
+    var url = FB_DOCS + '/account_requests/' + r.id + '?updateMask.fieldPaths=status&updateMask.fieldPaths=decidedAt&updateMask.fieldPaths=decidedBy';
+    await fbReq(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ fields: {
+        status: { stringValue: decision },
+        decidedAt: { timestampValue: nowIso },
+        decidedBy: { stringValue: (S.session && S.session.username) || 'owner' }
+      } })
+    });
+    if (decision === 'approved') {
+      try {
+        var y = new Date(Date.now() + 365 * 864e5).toISOString();
+        await patchShop(r.id, {
+          status: { stringValue: 'active' },
+          activatedAt: { timestampValue: nowIso },
+          expiresAt: { timestampValue: y }
+        }, ['status', 'activatedAt', 'expiresAt']);
+      } catch (e) { }
+    }
+  }
   async function patchShop(id, fields, mask) {
     var token = await ensureToken();
     var url = FB_DOCS + '/shops/' + id + (mask && mask.length ? ('?' + mask.map(function (m) { return 'updateMask.fieldPaths=' + m; }).join('&')) : '');
@@ -732,6 +794,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
     renderTop();
     try {
       S.shops = await listShops();
+      try { S.areqs = await listAccountRequests(); } catch (e2) { S.areqs = S.areqs || []; }
       S.cacheAt = nowISO();
       S.stale = false;
       lsSet(SK_CACHE, { shops: S.shops, at: S.cacheAt });
@@ -920,7 +983,24 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
     var box = $('#req-body');
     var reqs = deviceRequests();
     var pend = sortShops(S.shops.filter(needsDecision));
+    var areqs = (S.areqs || []);
     var html = bannerHTML();
+    html += '<div class="sec-t">حسابات جديدة مستنية موافقتك · ' + areqs.length + '</div>';
+    if (!areqs.length) {
+      html += '<div class="card empty" style="padding:16px 12px"><b>مفيش حسابات جديدة</b>أول ما عميل يعمل حساب جديد هيظهر هنا، والبرنامج عنده هيفضل مقفول لحد ما توافق.</div>';
+    } else {
+      html += areqs.map(function (r) {
+        var when = r.createdAt ? fmtDT(r.createdAt) : '—';
+        return '<div class="card"><div class="acc-top"><div><b>' + esc(r.shopName || r.username || r.id) + '</b>' +
+          '<div class="tiny muted ltr">@' + esc(r.username || r.id) + '</div></div><span class="pill warn">مستني موافقة</span></div>' +
+          '<div class="tiny muted" style="margin:8px 0 10px">' +
+          'الجهاز: ' + esc(r.deviceName || r.platform || '—') + (r.screen ? (' · ' + esc(r.screen)) : '') + ' · ' + esc(when) + '</div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+          '<button class="btn primary sm" data-act="acc-approve" data-id="' + esc(r.id) + '">موافقة</button>' +
+          '<button class="btn sm danger" data-act="acc-reject" data-id="' + esc(r.id) + '">رفض</button>' +
+          '</div></div>';
+      }).join('');
+    }
     html += '<div class="sec-t">أجهزة مستنية موافقتك · ' + reqs.length + '</div>';
     html += reqs.length
       ? reqs.map(function (r) { return r.html; }).join('')
@@ -1116,6 +1196,34 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
 
   var ACT = {};
 
+  ACT['acc-approve'] = async function (el) {
+    var id = el.dataset.id;
+    var r = (S.areqs || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    if (!await ask('موافقة على ' + (r.shopName || r.username || id) + '؟', 'الحساب هيتفتح للعميل على طول، والبرنامج عنده هيفتح لوحده. وهيتفتح له سنة كاملة من دلوقتي.', 'موافقة', false)) return;
+    setBusy(true);
+    try {
+      await decideRequest(r, 'approved');
+      toast('اتوافق على الحساب');
+      await load();
+    } catch (e) { toast(fbErrText(e), 'err'); }
+    setBusy(false);
+    renderRequests();
+  };
+  ACT['acc-reject'] = async function (el) {
+    var id = el.dataset.id;
+    var r = (S.areqs || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    if (!await ask('رفض ' + (r.shopName || r.username || id) + '؟', 'العميل هيشوف رسالة إن الحساب مرفوض، ومش هيفتح.', 'رفض', true)) return;
+    setBusy(true);
+    try {
+      await decideRequest(r, 'rejected');
+      toast('اترفض الحساب');
+      await load();
+    } catch (e) { toast(fbErrText(e), 'err'); }
+    setBusy(false);
+    renderRequests();
+  };
   ACT['open'] = function (el) { S.openId = el.dataset.id; go('account'); };
   ACT['filter'] = function (el) { S.filter = el.dataset.f; renderAccounts(); };
   ACT['refresh'] = async function () { setBusy(true); await load(); setBusy(false); toast('اتحدثت'); };

@@ -1,7 +1,7 @@
 {
   "name": "joker-phone-activation",
   "productName": "Joker Phone Activation",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Joker Phone activation console (owner only)",
   "main": "main.js",
   "author": "Joker Phone",
