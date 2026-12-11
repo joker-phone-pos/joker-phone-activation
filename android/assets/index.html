@@ -368,7 +368,7 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   var DEV_PRICE = 200;      /* سعر الجهاز الإضافي في السنة — ج.م */
   var TRIAL_DAYS = 7;
   var WARN_DAYS = 14;
-  var VERSION = '1.0.2';
+  var VERSION = '1.0.3';
 
   var TZ = 'Africa/Cairo';
   var SK_SESSION = 'jka.session';
@@ -732,17 +732,21 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
   async function decideRequest(r, decision) {
     var token = await ensureToken();
     var nowIso = new Date().toISOString();
-    var mask = 'updateMask.fieldPaths=status&updateMask.fieldPaths=decidedAt&updateMask.fieldPaths.decidedBy=1';
+    var errs = [];
     var url = FB_DOCS + '/account_requests/' + r.id + '?updateMask.fieldPaths=status&updateMask.fieldPaths=decidedAt&updateMask.fieldPaths=decidedBy';
-    await fbReq(url, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ fields: {
-        status: { stringValue: decision },
-        decidedAt: { timestampValue: nowIso },
-        decidedBy: { stringValue: (S.session && S.session.username) || 'owner' }
-      } })
-    });
+    /* 1.0.3: الحاجتين بيتحدّثوا كل واحد لوحده، ولو واحدة فشلت التانية بتكمّل،
+       وفي الآخر بنقرا الطلب من السيرفر نتأكد إنه اتسجل فعلاً. */
+    try {
+      await fbReq(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ fields: {
+          status: { stringValue: decision },
+          decidedAt: { timestampValue: nowIso },
+          decidedBy: { stringValue: (S.session && S.session.username) || 'owner' }
+        } })
+      });
+    } catch (e) { errs.push('الطلب: ' + fbErrText(e)); }
     if (decision === 'approved') {
       try {
         var y = new Date(Date.now() + 365 * 864e5).toISOString();
@@ -751,8 +755,18 @@ html[data-theme="dark"] .toast .t.err{background:var(--red);color:#2a0c0c}
           activatedAt: { timestampValue: nowIso },
           expiresAt: { timestampValue: y }
         }, ['status', 'activatedAt', 'expiresAt']);
-      } catch (e) { }
+      } catch (e) { errs.push('المحل: ' + fbErrText(e)); }
     }
+    try {
+      var chk = await getReqRaw(r.id);
+      var st = (chk && chk.fields && chk.fields.status) ? chk.fields.status.stringValue : '';
+      if (String(st || '') !== String(decision)) errs.push('الطلب على السيرفر لسه "' + (st || '—') + '"');
+    } catch (e) { errs.push('مش قادرين نتأكد من الطلب: ' + fbErrText(e)); }
+    if (errs.length) throw new Error(errs.join(' · '));
+  }
+  async function getReqRaw(id) {
+    var token = await ensureToken();
+    return fbReq(FB_DOCS + '/account_requests/' + id, { headers: { Authorization: 'Bearer ' + token } });
   }
   async function patchShop(id, fields, mask) {
     var token = await ensureToken();
